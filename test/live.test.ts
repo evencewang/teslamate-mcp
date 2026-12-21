@@ -173,7 +173,7 @@ test('synthetic MQTT 5 broker verifies exact subscriptions, scoping and freshnes
     assert.match(view, /"recent_delivery"/)
     assert.match(view, /"retained_age_unknown"/)
     assert.match(view, /"value":64/)
-    assert.doesNotMatch(view, /Synthetic|Fixture|latitude|destination|display_name/)
+    assert.doesNotMatch(view, /Synthetic|Fixture|latitude|destination|display_name|currentDrive/)
     assert.ok((await client.callTool({ name: 'vehicle_status', arguments: {} })).isError)
     assert.ok((await client.callTool({ name: 'vehicle_status', arguments: { carId: 1, source: 'database' } })).isError)
     const denied = await client.callTool({ name: 'vehicle_status', arguments: { carId: 1, signals: ['location'] } })
@@ -181,6 +181,30 @@ test('synthetic MQTT 5 broker verifies exact subscriptions, scoping and freshnes
   } finally {
     await client.close()
     await mcp.close()
+  }
+  message('state', 'driving', true, 2)
+  await t.waitFor(() => assert.equal(snapshot(2).signals.state.value, 'driving'))
+  const [c, d] = InMemoryTransport.createLinkedPair()
+  const combined = makeServer({ live, liveCarIds: config.carIds,
+    read: async q => q.text.includes('"cars"') ? [{ id: q.values[0] }] : [] },
+    { client: { id: 'combined', ...createKey('combined', ['history', 'live', 'location'], 1).record }, valid: () => true })
+  const both = new Client({ name: 'synthetic-combined', version: '1' })
+  await combined.connect(c)
+  try {
+    await both.connect(d)
+    for (const [carId, signal, value] of [[2, 'state', 'driving'], [1, 'active_route', route]] as const) {
+      const result = await both.callTool({ name: 'vehicle_status', arguments: { carId, signals: [signal] } })
+      assert.ok(!result.isError)
+      const text = (result.content[0] as { text: string }).text
+      assert.equal(JSON.stringify(result.structuredContent), text)
+      const data = JSON.parse(text)
+      assert.equal(data.currentDrive, null)
+      assert.equal(data.live.signals[signal].freshness, 'retained_age_unknown')
+      assert.deepEqual(data.live.signals[signal].value, value)
+    }
+  } finally {
+    await both.close()
+    await combined.close()
   }
   assert.deepEqual(signals.software_update.value, { installed_version: '1', latest_version: '2' })
   assert.equal(signals.display_name.value, 'Synthetic')

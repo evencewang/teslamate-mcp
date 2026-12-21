@@ -20,6 +20,7 @@ import { boundConsumptionSchema, consumptionReport, consumptionSchema } from './
 import { reportHighlights } from './highlights.ts'
 import { digestSchema, vehicleDigest } from './digest.ts'
 import { present } from './presentation.ts'
+import { currentDrive } from './current.ts'
 import { dates, optionalCar, reportOptions, requireInput, resolveDates, runReport, singleCar, type ReportInput } from './selection.ts'
 
 const describeSchema = z.strictObject({
@@ -48,7 +49,7 @@ export function makeServer({ read, snapshot = run => run(read), live, liveCarIds
   const hasLive = scopes.includes('live')
   const reportsOnly = scopes.includes('reports')
   const location = scopes.includes('location')
-  const mcp = new McpServer({ name: 'teslamate-mcp', version: '2.4.0' }, {
+  const mcp = new McpServer({ name: 'teslamate-mcp', version: '2.5.0' }, {
     logger: {}, maxToolInputElements: 640, capabilities: { tools: { listChanged: false } },
     instructions: reportsOnly ? 'Use consumption_report with the approved car ID and calendar time zone. Check coverage and keep results private.' :
       scopes.includes('summary') ? 'Use period_summary with a known local car ID and UTC time range. Keep results private.' :
@@ -111,7 +112,9 @@ export function makeServer({ read, snapshot = run => run(read), live, liveCarIds
     signals: z.array(z.string().min(1).max(64)).min(1).max(81).optional()
       .describe('Exact MQTT names. With source live, omit for all permitted signals.'),
   })
-  tool<z.infer<typeof statusInput>>('vehicle_status', 'Auto combines last recorded vehicle, battery, state and charging history with key MQTT signals when authorized. Check receipt freshness. Retained readings have unknown age. No polling.',
+  tool<z.infer<typeof statusInput>>('vehicle_status', hasHistory
+    ? 'Current unfinished drive progress, battery, state and last charge. Check currentDrive.status, sample age and coverage before using provisional energy, regen or acceleration. Auto adds permitted MQTT signals. Retained readings have unknown age.'
+    : 'Cached MQTT signals with delivery times. Retained readings have unknown age. No polling.',
     hasLive ? statusInput : statusInput.omit({ signals: true }), ({ carId, source = 'auto', signals }) => {
       if (source === 'live' || !hasHistory) {
         if (!hasLive || source === 'database') throw new QueryError('Source unavailable.')
@@ -124,7 +127,8 @@ export function makeServer({ read, snapshot = run => run(read), live, liveCarIds
       }
       return snapshot(async reader => {
         const id = carId ?? await singleCar(reader)
-        const recorded = await status(reader, client, id)
+        const base = await status(reader, client, id)
+        const recorded = { ...base, currentDrive: await currentDrive(reader, client, id, base) }
         if (!hasLive || source === 'database') return recorded
         const enabled = !liveCarIds.length || liveCarIds.includes(id)
         if (!enabled && signals) throw new QueryError('Signals unavailable.')
@@ -202,7 +206,8 @@ export function makeServer({ read, snapshot = run => run(read), live, liveCarIds
         if (args.driveId !== undefined) {
           const { table, ...selection } = args
           if (!location || table !== 'positions' || preset || timeZone) throw new QueryError('Use driveId only for a positions route.')
-          return route(read, client, requireInput(routeSchema, selection))
+          const input = requireInput(routeSchema, selection)
+          return snapshot(reader => route(reader, client, input))
         }
         if (!preset) {
           if (timeZone) throw new QueryError('Use timeZone with a date preset.')

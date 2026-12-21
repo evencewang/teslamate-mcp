@@ -20,6 +20,8 @@ import { testBehavior } from './behavior.ts'
 import { testConsumption, testHealth } from './consumption.ts'
 import { testEnergy } from './energy.ts'
 import { testDigest } from './digest.ts'
+import { testCurrent } from './current.ts'
+import { testMotion } from './motion.ts'
 import { resolveDates, singleCar } from '../src/selection.ts'
 import { summary } from '../src/data.ts'
 
@@ -470,6 +472,8 @@ test('disposable PostgreSQL, reader permissions, real MCP stdio and schema drift
     await t.test('two closed calendar periods, attribution, comparisons and data revisions', () => testConsumption(db, admin))
     await t.test('optional health summary covers per-wheel drift, measured parked spikes and missing prices', () => testHealth(db, admin))
     await t.test('digest, matched wall cost, sleep and ranked anomalies', () => testDigest(db, admin))
+    await t.test('current drive progress, sample freshness, matching evidence and bounded telemetry', () => testCurrent(db, admin))
+    await t.test('in-progress regen and acceleration require meaningful moving and elapsed coverage', () => testMotion(db, admin))
     await t.test('calibrated capacity and baseline quality', () => testBattery(db, admin))
     await t.test('parked intervals, state attribution and missing evidence', () => testDrain(db, admin))
     await t.test('cost audit, location protection and proximity clusters', () => testGaps(db, admin))
@@ -491,6 +495,36 @@ test('disposable PostgreSQL, reader permissions, real MCP stdio and schema drift
     await t.test('isolated corrections, aggregate preview, concurrency and historic assignments', async () => {
       await testCorrections(writer, admin)
       assert.ok((await db.coverage()).ok)
+    })
+
+    await t.test('both MCP protocols track a streamed drive through a stop and completion without revealing its route', async () => {
+      issue(['history'])
+      admin(`INSERT INTO cars(id,efficiency) VALUES(48,0.17);
+        INSERT INTO drives(id,car_id,start_date) VALUES(48000,48,timezone('UTC',now())-interval '61 seconds');
+        INSERT INTO positions(id,car_id,drive_id,date,speed,power,odometer,battery_level,latitude,longitude)
+          SELECT 480000+i,48,48000,timezone('UTC',now())-(62-i)*interval '1 second',
+            CASE WHEN i=60 THEN 0 ELSE 36 END,CASE WHEN i>=50 THEN -6 ELSE 12 END,
+            10000+i/100.0,65,1,2 FROM generate_series(0,60) i`)
+      for (const version of [true,false]) {
+        const { call, close } = await launch(version)
+        try {
+          const args = { carId:48, source:'auto' }
+          const { currentDrive: drive } = await call('vehicle_status', args)
+          assert.equal(drive.status, 'active')
+          assert.equal(drive.speedKmh, 0)
+          assert.equal(drive.elapsedSeconds, 60)
+          assert.equal(drive.distanceKm, 0.6)
+          assert.equal(drive.regen.shareOfDischargePercent, 10)
+          assert.equal(drive.braking.hardEvents, 1)
+          assert.ok(!('live' in drive))
+          assert.doesNotMatch(JSON.stringify(drive), /latitude|longitude|destination|geofence|address/i)
+          admin("UPDATE drives SET end_date=timezone('UTC',now()) WHERE id=48000")
+          const closed = await call('vehicle_status', args)
+          assert.equal(closed.latestPosition.drive_id,48000)
+          assert.equal(closed.currentDrive,null)
+          if (version) admin('UPDATE drives SET end_date=NULL WHERE id=48000')
+        } finally { await close() }
+      }
     })
 
     await t.test('both MCP protocols discover and execute all analysis reports without activating a writer', async () => {

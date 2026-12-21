@@ -60,10 +60,14 @@ export async function telemetrySelection(read: Reader, client: Principal, input:
   return { values, selected, coverage }
 }
 
+// Match the mobile reader's out-of-range guard for unfinished drives.
+export const maxLiveSpeedKmh = 500
+
 // The lateral window belongs to one car and drive. Never interpolate across a long gap.
-export function segments(climate: boolean) {
+export function segments(climate: boolean, live = false) {
+  const speed = live ? `CASE WHEN p.speed BETWEEN 0 AND ${maxLiveSpeedKmh} THEN p.speed END` : 'p.speed'
   return `SELECT *, CASE WHEN elapsed > 0 AND elapsed <= 5 THEN elapsed END AS dt
-    FROM (SELECT p.id, p.date, p.speed, p.power, lead(p.speed) OVER w AS next_speed,
+    FROM (SELECT p.id, p.date, ${speed} AS speed, p.power, lead(${speed}) OVER w AS next_speed,
       extract(epoch FROM lead(p.date) OVER w - p.date)::float8 AS elapsed
       ${climate ? ', p.is_climate_on, p.is_front_defroster_on, p.is_rear_defroster_on, p.battery_heater, p.battery_heater_on, p.inside_temp, p.outside_temp' : ''}
       FROM public.positions p WHERE p.drive_id = d.id AND p.car_id = $1 AND p.date BETWEEN d.start_date AND d.end_date

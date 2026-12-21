@@ -11,15 +11,15 @@ export const behaviorSchema = telemetrySchema.extend({
 })
 
 // Keep raw speed and power. Only acceleration steps between the selected observations within each drive.
-function events(rankOnly = false, contributors = false) {
+export function events(rankOnly = false, contributors = false, live = false) {
   const order = rankOnly ? 'ORDER BY date,id' : 'PARTITION BY anchor ORDER BY date,id'
   return `WITH points AS (
-    SELECT *, (speed >= 0 AND next_speed >= 0 AND dt IS NOT NULL) IS TRUE AS speed_pair,
+    SELECT *, (speed >= 0 AND next_speed >= 0 AND ${live ? 'dt <= 2' : 'dt IS NOT NULL'}) IS TRUE AS speed_pair,
       date_bin('1 second', date, d.start_date) AS bin
-    FROM (${segments(false)}) raw
+    FROM (${segments(false, live)}) raw
   ), anchors AS (
-    -- A second of binning must not stretch a valid 4–5 second pair past the gap limit.
-    SELECT *, NOT speed_pair OR NOT lag(speed_pair,1,false) OVER w OR bin <> lag(bin) OVER w OR dt >= 4
+    -- Keep points within a second of the gap limit so binning cannot stretch a valid pair past it.
+    SELECT *, NOT speed_pair OR NOT lag(speed_pair,1,false) OVER w OR bin <> lag(bin) OVER w OR dt >= ${live ? 1 : 4}
       OR (dt >= 0.5 AND (lag(dt) OVER w >= 0.5 OR NOT lead(speed_pair,1,false) OVER w)) AS anchor
     FROM points WINDOW w AS (ORDER BY date,id)
   ), pairs AS (
@@ -28,7 +28,7 @@ function events(rankOnly = false, contributors = false) {
       lead(speed) OVER w AS target_speed
     FROM anchors ${rankOnly ? 'WHERE anchor' : ''} WINDOW w AS (${order})
   ), motion AS (
-    SELECT *, CASE WHEN motion_dt BETWEEN 0.5 AND 5 AND target_speed >= 0
+    SELECT *, CASE WHEN motion_dt BETWEEN 0.5 AND ${live ? 2 : 5} AND target_speed >= 0
       THEN (target_speed::int - speed) / (3.6 * motion_dt) END AS a
     FROM pairs
   ), classified AS (

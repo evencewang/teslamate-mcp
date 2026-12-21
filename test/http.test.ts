@@ -235,6 +235,26 @@ test('authenticated Streamable HTTP over verified TLS', { timeout: 25_000 }, asy
     }
   })
 
+  await t.test('vehicle_status separates the database drive from live signals and protected routes', async () => {
+    const both = await connect(issue('motion', ['history','live']), modern)
+    const database = await connect(limited, legacy)
+    const before = reads
+    const name = 'vehicle_status'
+    const live = await both.callTool({ name, arguments: { carId: 1, source: 'live', signals: ['speed'] } })
+    assert.ok(!live.isError)
+    assert.doesNotMatch(JSON.stringify(live), /currentDrive|latestPosition|drive_id/)
+    for (const source of ['auto','live']) {
+      assert.ok((await both.callTool({ name, arguments: { carId: 1, source, signals: ['active_route'] } })).isError)
+    }
+    assert.ok((await both.callTool({ name: 'read_history', arguments: { table: 'positions', driveId: 7 } })).isError)
+    assert.equal(reads, before)
+    reader = async q => q.text.includes('"cars"') ? [{ id: 1 }] : []
+    const result = await database.callTool({ name, arguments: { carId: 1, source: 'database' } })
+    const data = result.structuredContent
+    assert.ok(data && typeof data === 'object' && 'currentDrive' in data && data.currentDrive === null)
+    assert.ok(!('live' in data))
+  })
+
   await t.test('HTTPS has no database correction path even with local writer grants', async () => {
     const extra = issue('local', ['history','location','cost:write','geofence:write'])
     const c = await connect(extra, modern)
@@ -295,11 +315,12 @@ test('authenticated Streamable HTTP over verified TLS', { timeout: 25_000 }, asy
     const live = await connect(replacement, modern)
     const names = (await live.listTools()).tools.map(tool => tool.name)
     assert.deepEqual(names.sort(), ['describe_data', 'vehicle_status'])
+    const before = reads
     const lookup = (signal: string) => live.callTool({ name: 'vehicle_status', arguments: { carId: 1, signals: [signal] } })
     const data = (await lookup('battery_level')).structuredContent
     assert(data && typeof data === 'object' && 'broker' in data && data.broker === 'disabled')
+    assert.ok(!('currentDrive' in data))
     assert.equal((await lookup('latitude')).isError, true)
-    const before = reads
     for (const input of [{}, { carId:1, source:'database' }, { carId:1, source:'live', signals:['vin'] }]) {
       assert.ok((await live.callTool({ name: 'vehicle_status', arguments: input })).isError)
     }

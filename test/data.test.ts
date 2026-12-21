@@ -147,9 +147,14 @@ test('sparse position and charge updates preserve the actual battery timestamp a
 test('route access requires location and binds drive and sample interval in chronological order', async () => {
   const input = { driveId: 7, sampleSeconds: 60 }
   await assert.rejects(route(neverRead, basic, input), QueryError)
+  await assert.rejects(route(neverRead, { ...owner, scopes:['live','location'] }, input), QueryError)
   const result = await route(async query => {
-    assert.deepEqual(query.values, [7, 60, 51])
-    assert.match(query.text, /date_bin.*"drive_id" = \$1.*ORDER BY __k0 ASC, __k1 ASC/)
+    if (query.text.includes('public.drives')) {
+      assert.deepEqual(query.values, [7])
+      return [{car_id:2}]
+    }
+    assert.deepEqual(query.values, [7, 2, 60, 51])
+    assert.match(query.text, /date_bin.*"drive_id" = \$1.*"car_id" = \$2.*ORDER BY __k0 ASC, __k1 ASC/)
     return []
   }, owner, input)
   assert.deepEqual(result, { table: 'positions', rows: [], nextCursor: null })

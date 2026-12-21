@@ -19,6 +19,8 @@ The `history` grant enables all four reports below. See the [2.4 migration guide
 
 ## Driving behavior and acceleration
 
+This report uses completed drives. Use [current drive status](current-drive.md) for provisional measurements and the stricter coverage checks applied before a drive ends.
+
 Ask “Compare acceleration and braking by week. Give the mean, 95th percentile, peak, hard events per 100 km and the percentage of driving time with valid acceleration readings.”
 
 ```json

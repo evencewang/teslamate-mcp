@@ -110,10 +110,15 @@ export const routeSchema = z.strictObject({
 })
 
 export async function route(read: Reader, client: Principal, input: z.infer<typeof routeSchema>) {
-  if (!client.scopes.includes('location')) throw new QueryError('Location access required.')
+  if (!client.scopes.includes('history') || !client.scopes.includes('location')) throw new QueryError('Route access required.')
   const { driveId, ...paging } = input
+  const [owner] = await read({ text: 'SELECT car_id FROM public.drives WHERE id=$1 LIMIT 1', values:[driveId], limit:1 })
+  if (!owner?.car_id) {
+    if (input.cursor) throw new QueryError('Route unavailable. Restart the query.')
+    return { table:'positions', rows:[], nextCursor:null }
+  }
   return history(read, client, { ...paging, table: 'positions', order: 'asc',
-    filters: [{ field: 'drive_id', op: 'eq', value: driveId }],
+    filters: [{ field: 'drive_id', op: 'eq', value: driveId }, { field: 'car_id', op:'eq', value:Number(owner.car_id) }],
     fields: ['id', 'car_id', 'date', 'latitude', 'longitude', 'elevation', 'speed', 'power', 'battery_level'],
   })
 }

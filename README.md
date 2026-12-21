@@ -2,7 +2,7 @@
 
 Ask an MCP client about driving, charging, battery readings, software changes, GPS routes and logger operations. This private, single-owner server for TeslaMate 4.5.0 is read-only by default. It reads PostgreSQL directly and can subscribe to MQTT. It has no Tesla API, Fleet, wake, command, MQTT publish or arbitrary SQL tool.
 
-**[Version 2.4.0](docs/upgrade-2.4.md)** is live on EC2 and brings the owner catalog down to 12 read-only tools. Start with `vehicle_digest` for estimated wall-to-wheel cost, sleep and ranked findings, or `vehicle_status` for stored observations and MQTT freshness. See the [migration map and examples](docs/upgrade-2.4.md), [analysis guide](docs/analysis.md), [telemetry guide](docs/telemetry.md) and [EC2 deployment](docs/deployment.md). Separate mobile and summary contracts are unchanged. [Private tags and local corrections](docs/corrections.md) remain disabled on the hosted service.
+**[Version 2.5.0](docs/current-drive.md)** adds unfinished drive progress to `vehicle_status`, keeping 12 read-only tools. Start with `vehicle_digest` for estimated wall-to-wheel cost, sleep and ranked findings, or `vehicle_status` for stored observations and MQTT freshness. See the [migration map and examples](docs/upgrade-2.4.md), [analysis guide](docs/analysis.md), [telemetry guide](docs/telemetry.md) and [EC2 deployment](docs/deployment.md). Separate mobile and summary contracts are unchanged. [Private tags and local corrections](docs/corrections.md) remain disabled on the hosted service.
 
 | Source | Verified surface | Verification |
 | --- | --- | --- |
@@ -61,6 +61,7 @@ Use `summary` or `reports` alone. For other clients, choose `history`, `live` or
 | Which data do I have about charging samples? | `describe_data` with `table: "charges"` |
 | How far did I drive and what did it cost per km this month? | `vehicle_digest` with `preset: "this_month"` and a local `timeZone` |
 | When did it stay online the longest while parked? | `vehicle_digest` with `preset: "last_30d"`, checking `sleep.longestOnline` |
+| How far have I driven and how much energy did I recover so far? | `vehicle_status` with the default `auto` source. Check `currentDrive.status` and `coverage`. |
 | What was the most recently logged battery level, and how old is it? | `vehicle_status` |
 | Is the car plugged in, and is that reading current? | `vehicle_status` with `source: "live"` and `plugged_in`, `charging_state` and `battery_level` |
 | What were my most recent drives and their destinations? | `read_history` on `drives` with `end_address_id.city` and the location grant |

@@ -14,6 +14,8 @@ Car-specific reports can omit `carId` when there is exactly one vehicle. Use `re
 
 ## Ask about status
 
+For [an unfinished drive](current-drive.md), check `currentDrive` on a history-enabled `vehicle_status` call. It is null when the vehicle has no open drive. Use only `status: "active"` for recent progress. `ageSeconds` is measured from the latest matching sample. A zero speed can be a traffic stop.
+
 Use `vehicle_status` with `{"carId":1}` for the latest recorded position, state interval, charging session and last sample of that session. A streamed position can lack a battery level. The separate `latestBattery` result uses the newest known non-null battery percentage from position or charge samples with its own source and timestamp. A record under five minutes old is labeled `recent_record`. A future or invalid timestamp has unknown freshness. A state transition can be old even for a connected car. Each call uses one read-only PostgreSQL snapshot. The latest battery reading is selected by sample time across charging sessions, including overlapping imports. Its timestamp may differ from the latest position or session.
 
 For both sources, the default `auto` adds eight common signals under `live` for clients with both grants. Request `source: "database"` for stored values alone. For MQTT use `vehicle_status` with `source: "live"`. Omit the list in live mode to return every permitted signal. Check broker state and per-signal freshness. A fresh receipt of retained data has unknown measurement age. See [all delivery states](mqtt.md).
