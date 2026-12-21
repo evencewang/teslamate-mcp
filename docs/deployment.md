@@ -1,12 +1,12 @@
 # Operating the EC2 deployment
 
-**Version 2.5.0** uses a server-only upgrade from 2.4.0. Keep the 2.4.0 image and matching source available for rollback. The single-car calendar report for Atrium Drive retains the strict consumption-v1 format. A full client can read all cars, exact routes, identifiers, operational metadata and live signals for this owner. Keep one key per client and treat it as private dashboard access.
+**Version 2.5.1** updates read-only discovery on the server. Keep the 2.5.0 image and matching source available for rollback. The single-car calendar report for Atrium Drive retains the strict consumption-v1 format. A full client can read all cars, exact routes, identifiers, operational metadata and live signals for this owner. Keep one key per client and treat it as private dashboard access.
 
 ## Network and trust boundaries
 
 The [2.5.0 status extension](current-drive.md) uses the existing column grants. Upgrade only the server. Both 2.2.0 socket relays, the tunnel and all client grants remain unchanged. The Compose file provides no tag volume and no local writer credentials. Keep optional tag data outside release and registry directories.
 
-Check all 198 columns, the MQTT subscription, both history credentials and the restricted mobile schema. Validate the 41 runtime files against the 43 build files after excluding the Dockerfile and build ignore list from the runtime comparison. Confirm discovery over both supported MCP revisions and rejection of anonymous, invalid-key and cross-origin probes. The rollback image is `teslamate-mcp:2.4.0` with matching source under `release-240`. The [index diagnostic](performance.md#telemetry-queries) found a BRIN pair on positions and a leading session ID B-tree on charges. This release requires no schema or index changes.
+Check all 198 columns, the MQTT subscription, both history credentials and the restricted mobile schema. Validate the 41 runtime files against the 43 build files after excluding the Dockerfile and build ignore list from the runtime comparison. Confirm discovery over both supported MCP revisions and rejection of anonymous, invalid-key and cross-origin probes. The rollback image is `teslamate-mcp:2.5.0` with matching source under `release-250`. The [index diagnostic](performance.md#telemetry-queries) found a BRIN pair on positions and a leading session ID B-tree on charges. This release requires no schema or index changes.
 
 For a server-only patch, keep the existing relays running. Verify source checksums against the current image, preserve a rollback copy, check the candidate with the existing private sockets, and limit the Compose update to `server` with `--no-deps`. After the switch, verify the server version, reader permissions, MQTT subscription, connector health and tool schemas. Confirm the single-car client still decodes the previous calendar format. Its restricted key must never gain history options.
 

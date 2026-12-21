@@ -11,6 +11,8 @@ A normal installation has no writable store and no writer credentials. The [vehi
 
 All client grants apply across the cars in one owner's installation. The two database tools never register on HTTPS. Existing client keys gain no write permissions. The reader still checks the 198-column inventory and rejects extra privileges. Only provide a writable client to an operator you trust to approve changes.
 
+A client with an enabled editing tool identifies the server as `teslamate-maintenance`. Its discovery instructions require owner approval. `describe_data` reports `readOnly` false and `supportsDatabaseWrites` true, including for a writable tag sidecar. Vehicle commands and navigation control remain unavailable. A write grant alone cannot enable an unconfigured writer. Read-only clients keep the `teslamate-mcp` identity.
+
 ## Review a change
 
 1. Send the proposed arguments **without** `confirmToken`. Review the affected IDs or counts, amounts, location impact and previous tags. A preview leaves the records unchanged.

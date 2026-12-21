@@ -18,6 +18,9 @@ import { TagStore } from '../src/tags.ts'
 
 const modern = '2026-07-28'
 const legacy = '2025-11-25'
+const expectedInstructions = 'Strictly read-only TeslaMate telemetry and historical analytics (PostgreSQL + MQTT). This server can ONLY read vehicle status, drives, trips, efficiency, charging, battery health, and vampire drain. It CANNOT send commands to the vehicle (no navigation/set or cancel destination, climate, locks, charging control, trunk, Sentry, or car settings) and CANNOT write to TeslaMate (no editing costs, geofences, or tags). If the user asks to control the car or change navigation, tell them immediately that this connector is read-only and do not call any tool.'
+const readHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+const readCapabilities = { readOnly: true, supportsVehicleCommands: false, supportsNavigationControl: false, supportsDatabaseWrites: false }
 const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
 const args = { table: 'cars', fields: ['id'], limit: 1 }
 const read = { ...list, method: 'tools/call', params: { name: 'read_history', arguments: args } }
@@ -150,13 +153,42 @@ test('authenticated Streamable HTTP over verified TLS', { timeout: 25_000 }, asy
     assert.equal(reads, 0)
   })
 
+  await t.test('initialize and server/discover advertise a compact, strictly read-only catalog', async () => {
+    const before = reads
+    for (const version of [legacy, modern]) {
+      const client = await connect(owner, version)
+      assert.equal(client.getServerVersion()?.name, 'teslamate-mcp')
+      assert.equal(client.getInstructions(), expectedInstructions)
+      const catalog = await client.listTools()
+      const bytes = Buffer.byteLength(JSON.stringify(catalog))
+      // Full v2.5.0 HTTPS results, including the modern protocol's cache metadata.
+      assert.ok(bytes <= (version === legacy ? 31_672 : 31_795), `tools/list grew to ${bytes} bytes`)
+      assert.equal(catalog.tools.length, 12)
+      for (const tool of catalog.tools) assert.deepEqual(tool.annotations, readHints, tool.name)
+      const description = (name: string) => catalog.tools.find(t => t.name === name)!.description!
+      assert.ok(description('vehicle_status').startsWith('Read-only snapshot of current battery, state, last charge, and unfinished drive progress. Cannot control the car or send commands.'))
+      assert.ok(description('charging_analysis').startsWith('Read-only analysis of logged charging sessions (cannot start, stop, or schedule charging).'))
+      assert.match(description('trip_groups'), /Read-only historical trips/)
+      assert.match(description('read_history'), /Read-only historical route.*Cannot set or cancel navigation destinations/)
+      for (const input of [{}, { source: 'mqtt' }, { source: 'database' }, { table: 'positions' }]) {
+        const result = await client.callTool({ name: 'describe_data', arguments: input })
+        const data = result.structuredContent
+        assert.ok(data && typeof data === 'object' && 'capabilities' in data)
+        assert.deepEqual(data.capabilities, readCapabilities)
+        assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(result.structuredContent) }])
+      }
+    }
+    assert.equal(reads, before)
+  })
+
   await t.test('SDK discovery, legacy handshake, scoped simultaneous clients and cursor isolation', async () => {
     const [full, basic] = await Promise.all([connect(owner, modern), connect(limited, legacy)])
     const [all, some] = await Promise.all([full.listTools(), basic.listTools()])
     assert.deepEqual(all.tools.map(t => t.name).sort(), ['aggregate_history','battery_health','charging_analysis',
       'data_gaps','describe_data','driving_behavior','efficiency_analysis','read_history','trip_groups',
       'vampire_drain','vehicle_digest','vehicle_status'])
-    assert(all.tools.every(tool => tool.annotations?.readOnlyHint))
+    assert.equal(basic.getInstructions(), expectedInstructions)
+    for (const tool of some.tools) assert.deepEqual(tool.annotations, readHints, tool.name)
     const properties = (tools: typeof all.tools, name: string) => tools.find(t => t.name === name)!.inputSchema.properties ?? {}
     assert.ok('driveId' in properties(all.tools, 'read_history'))
     assert.ok(!('driveId' in properties(some.tools, 'read_history')))
@@ -194,7 +226,10 @@ test('authenticated Streamable HTTP over verified TLS', { timeout: 25_000 }, asy
   await t.test('report grants, strict inputs and safe retry hints hold over HTTPS', async () => {
     const basic = await connect(limited, modern)
     const summary = await connect(issue('summary-only', ['summary']), legacy)
-    assert.deepEqual((await summary.listTools()).tools.map(t => t.name), ['period_summary'])
+    assert.equal(summary.getInstructions(), expectedInstructions)
+    const { tools } = await summary.listTools()
+    assert.deepEqual(tools.map(t => t.name), ['period_summary'])
+    assert.deepEqual(tools[0].annotations, readHints)
     const window = { carId: 1, start: '2025-01-01T00:00:00Z', end: '2025-02-01T00:00:00Z' }
     const before = reads
     for (const name of ['driving_behavior', 'efficiency_analysis', 'charging_analysis', 'vehicle_digest']) {
@@ -259,7 +294,8 @@ test('authenticated Streamable HTTP over verified TLS', { timeout: 25_000 }, asy
     const extra = issue('local', ['history','location','cost:write','geofence:write'])
     const c = await connect(extra, modern)
     const { tools } = await c.listTools()
-    assert.ok(tools.every(t => t.annotations?.readOnlyHint))
+    assert.equal(c.getInstructions(), expectedInstructions)
+    for (const tool of tools) assert.deepEqual(tool.annotations, readHints, tool.name)
     assert.equal(tools.length, 12)
     const before = reads
     for (const name of ['set_charge_cost', 'save_geofence', 'tag_drives']) {
@@ -271,6 +307,13 @@ test('authenticated Streamable HTTP over verified TLS', { timeout: 25_000 }, asy
   await t.test('tag consent survives stateless requests while keys, rotations and private notes stay isolated', async () => {
     const grants = ['history', 'tags:read', 'tags:write']
     const a = await connect(issue('a', grants), modern), b = await connect(issue('b', grants), legacy)
+    assert.equal(a.getServerVersion()?.name, 'teslamate-maintenance')
+    assert.match(a.getInstructions()!, /explicit approval/)
+    const info = (await a.callTool({ name: 'describe_data', arguments: {} })).structuredContent
+    assert.ok(info && typeof info === 'object' && 'capabilities' in info)
+    assert.deepEqual(info.capabilities, { ...readCapabilities, readOnly: false, supportsDatabaseWrites: true })
+    const tools = (await a.listTools()).tools
+    assert.deepEqual(tools.filter(t => !t.annotations?.readOnlyHint).map(t => t.name), ['tag_drives'])
     reader = async () => [{ id: 1, started: '2020-01-01 00:00:00' }]
     const change = (client: Client, confirmToken?: unknown) => client.callTool({ name: 'tag_drives',
       arguments: { carId: 1, driveIds: [1], tag: 'delivery', note: 'Demo', confirmToken } })
@@ -313,8 +356,10 @@ test('authenticated Streamable HTTP over verified TLS', { timeout: 25_000 }, asy
     const replacement = issue('limited', ['live'])
     assert.equal((await send(limited, read)).status, 401)
     const live = await connect(replacement, modern)
-    const names = (await live.listTools()).tools.map(tool => tool.name)
-    assert.deepEqual(names.sort(), ['describe_data', 'vehicle_status'])
+    assert.equal(live.getInstructions(), expectedInstructions)
+    const { tools } = await live.listTools()
+    assert.deepEqual(tools.map(t => t.name).sort(), ['describe_data', 'vehicle_status'])
+    for (const tool of tools) assert.deepEqual(tool.annotations, readHints, tool.name)
     const before = reads
     const lookup = (signal: string) => live.callTool({ name: 'vehicle_status', arguments: { carId: 1, signals: [signal] } })
     const data = (await lookup('battery_level')).structuredContent

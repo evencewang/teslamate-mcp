@@ -2,7 +2,7 @@
 
 Ask an MCP client about driving, charging, battery readings, software changes, GPS routes and logger operations. This private, single-owner server for TeslaMate 4.5.0 is read-only by default. It reads PostgreSQL directly and can subscribe to MQTT. It has no Tesla API, Fleet, wake, command, MQTT publish or arbitrary SQL tool.
 
-**[Version 2.5.0](docs/current-drive.md)** adds unfinished drive progress to `vehicle_status`, keeping 12 read-only tools. Start with `vehicle_digest` for estimated wall-to-wheel cost, sleep and ranked findings, or `vehicle_status` for stored observations and MQTT freshness. See the [migration map and examples](docs/upgrade-2.4.md), [analysis guide](docs/analysis.md), [telemetry guide](docs/telemetry.md) and [EC2 deployment](docs/deployment.md). Separate mobile and summary contracts are unchanged. [Private tags and local corrections](docs/corrections.md) remain disabled on the hosted service.
+**Version 2.5.1** tells agents up front to decline vehicle controls and navigation changes without calling a tool. All 12 hosted tools advertise read-only access. `describe_data` reports the connector’s capabilities. `vehicle_status` includes [unfinished drive progress](docs/current-drive.md). Start with `vehicle_digest` for estimated wall-to-wheel cost, sleep and ranked findings, or `vehicle_status` for stored observations and MQTT freshness. See the [migration map and examples](docs/upgrade-2.4.md), [analysis guide](docs/analysis.md), [telemetry guide](docs/telemetry.md) and [EC2 deployment](docs/deployment.md). Separate mobile and summary contracts are unchanged. [Private tags and local corrections](docs/corrections.md) remain disabled on the hosted service.
 
 | Source | Verified surface | Verification |
 | --- | --- | --- |

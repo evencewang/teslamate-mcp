@@ -342,7 +342,8 @@ test('disposable PostgreSQL, reader permissions, real MCP stdio and schema drift
           try {
             const { tools } = await client.listTools()
             assert.deepEqual(tools.map(t => t.name), [name])
-            assert.ok(tools[0].annotations?.readOnlyHint)
+            assert.match(client.getInstructions()!, /^Strictly read-only TeslaMate/)
+            assert.deepEqual(tools[0].annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false })
             assert.ok(!('range' in (tools[0].inputSchema.properties ?? {})))
             assert.ok(!('includeHealth' in (tools[0].inputSchema.properties ?? {})))
             for (const other of ['read_history', 'period_summary', 'describe_data', 'vehicle_status', 'vehicle_digest', 'battery_health']) {
@@ -583,6 +584,9 @@ test('disposable PostgreSQL, reader permissions, real MCP stdio and schema drift
       try {
         const tools = (await client.listTools()).tools
         assert.equal(tools.length, 16)
+        assert.equal(client.getServerVersion()?.name, 'teslamate-maintenance')
+        assert.match(client.getInstructions()!, /explicit approval/)
+        assert.equal((await call('describe_data')).capabilities.readOnly, false)
         assert.deepEqual(tools.filter(t => !t.annotations?.readOnlyHint).map(t => t.name).sort(),
           ['save_geofence', 'set_charge_cost', 'tag_drives'])
         assert.ok(tools.filter(t => !t.annotations?.readOnlyHint).every(t => t.annotations?.destructiveHint))
@@ -614,7 +618,9 @@ test('disposable PostgreSQL, reader permissions, real MCP stdio and schema drift
       try {
         const tools = (await basic.client.listTools()).tools
         assert.equal(tools.length, 13)
-        assert.ok(tools.every(t => t.annotations?.readOnlyHint))
+        assert.equal(basic.client.getServerVersion()?.name, 'teslamate-mcp')
+        assert.equal((await basic.call('describe_data')).capabilities.readOnly, true)
+        assert.ok(tools.every(t => t.annotations?.readOnlyHint && t.annotations.destructiveHint === false))
         const totals = await basic.call('tag_summary', { ...range, ratePerKwh: '0.30' })
         assert.equal(totals.rows[0].tag, 'delivery')
         assert.equal(totals.rows[0].estimatedCost, '0.90')
