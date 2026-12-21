@@ -1,0 +1,10 @@
+{
+  "clientsDir": "/absolute/path/to/private/clients",
+  "database": {
+    "host": "database.example.invalid",
+    "database": "teslamate",
+    "port": 5432,
+    "password": "",
+    "tls": true
+  }
+}

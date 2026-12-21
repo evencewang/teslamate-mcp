@@ -1,0 +1,9 @@
+**
+!package.json
+!package-lock.json
+!src
+!src/*.ts
+!scripts
+!scripts/grants.ts
+!deploy
+!deploy/Dockerfile
